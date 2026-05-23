@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Egypt Governorates Operations Dashboard</title>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "@arcgis/core/": "https://js.arcgis.com/4.29/@arcgis/core/"
+      }
+    }
+  </script>
+
+  <script type="module" src="https://js.arcgis.com/calcite-components/2.8.0/calcite.esm.js"></script>
+  <link rel="stylesheet" type="text/css" href="https://js.arcgis.com/calcite-components/2.8.0/calcite.css" />
+
+  <script type="module" src="https://js.arcgis.com/map-components/4.29/arcgis-map-components.esm.js"></script>
+  <link rel="stylesheet" href="https://js.arcgis.com/4.29/esri/themes/light/main.css" />
+
+  <style>
+    html, body { padding: 0; margin: 0; height: 100%; width: 100%; display: flex; }
+    calcite-shell { width: 100%; height: 100%; }
+    
+    /* Force the map to take the remaining space */
+    arcgis-map { flex: 1; width: 100%; height: 100%; display: block; }
+    
+    #ui-container { padding: 15px; }
+    .dashboard-stats {
+        background: #f3f3f3;
+        padding: 10px;
+        border-radius: 8px;
+        margin-bottom: 15px;
+        text-align: center;
+        display: flex;
+        justify-content: space-between;
+    }
+    .stat-box { display: flex; flex-direction: column; align-items: center; width: 48%; }
+    .stat-value { font-size: 24px; font-weight: bold; color: #0079c1; }
+  </style>
+</head>
+<body>
+  <calcite-shell>
+    <calcite-navigation slot="header">
+      <calcite-navigation-logo slot="logo" heading="Egypt Governorates" description="Operations Dashboard"></calcite-navigation-logo>
+    </calcite-navigation>
+
+    <calcite-shell-panel slot="panel-start" position="start" detached>
+      <calcite-panel heading="Operations Console">
+        <div id="ui-container">
+          
+          <div class="dashboard-stats">
+              <div class="stat-box">
+                  <span class="stat-value" id="totalIssues">0</span>
+                  <span style="font-size: 12px;">Total Issues</span>
+              </div>
+              <div class="stat-box" style="border-left: 2px solid #ddd;">
+                  <span class="stat-value" id="viewIssues">0</span>
+                  <span style="font-size: 12px;">In View</span>
+              </div>
+          </div>
+
+          <calcite-label>
+            <b>Filter Issues by Type:</b>
+            <calcite-select id="filterSelect">
+              <calcite-option label="All Issues" value="All"></calcite-option>
+              <calcite-option label="Violating Building" value="Violating Building"></calcite-option>
+              <calcite-option label="Street Issue" value="Street Issue"></calcite-option>
+            </calcite-select>
+          </calcite-label>
+          
+          <hr style="margin: 20px 0; border: 1px solid #e0e0e0;"/>
+
+          <h3 style="margin-top:0;">Report New Issue</h3>
+          <calcite-label>
+            Issue Type
+            <calcite-select id="issueType">
+              <calcite-option label="Violating Building" value="Violating Building"></calcite-option>
+              <calcite-option label="Street Issue" value="Street Issue"></calcite-option>
+            </calcite-select>
+          </calcite-label>
+          
+          <calcite-label>
+            Description
+            <calcite-text-area id="issueDesc" placeholder="Enter details..." required></calcite-text-area>
+          </calcite-label>
+
+          <calcite-button id="startReportBtn" width="full" icon-start="map-pin">Select Location on Map</calcite-button>
+        </div>
+      </calcite-panel>
+    </calcite-shell-panel>
+
+    <arcgis-map basemap="gray-vector" center="30.8025, 26.8206" zoom="6" id="mapView" api-key="AAPTaUay34UGgjG28C7rhrFvy5g..iQeVv4iqUQGkGmz6bshyh1gM2Bjmpsiql6eR4PBWwx9O-TifRgruleE1ZlxHd4f1Uxgw7iFqrCPOmAKpiKYw0i8M5Izop9QrZKmdeQ15Q9DvthNs5tmt5-dLfCQDligiEHiqHCLs5bIzm8iN6QMImMxjyOlXfet_WvJ-QCW0u_ohsQ88_T-erdCp-_5PPwHDwZnhQaWQsfx7owhNlLj24kzM_O9gg1tGJfTCzFoGEd3OS6ynlxwzYZ1WL65Nsrot3hiBbQ..AT1_xnvZVZwo">
+        <arcgis-search position="top-right"></arcgis-search>
+        <arcgis-legend position="bottom-right"></arcgis-legend>
+        <arcgis-layer-list position="bottom-left"></arcgis-layer-list>
+    </arcgis-map>
+  </calcite-shell>
+
+  <script type="module">
+    // Using clean imports thanks to the importmap above
+    import FeatureLayer from "@arcgis/core/layers/FeatureLayer.js";
+    import Graphic from "@arcgis/core/Graphic.js";
+    import * as reactiveUtils from "@arcgis/core/core/reactiveUtils.js";
+
+    const govUrl = "https://services3.arcgis.com/yLUrmPtGivhjEPho/arcgis/rest/services/Egypt_Governorates_Pop/FeatureServer/0";
+    const issuesUrl = "https://services3.arcgis.com/yLUrmPtGivhjEPho/arcgis/rest/services/Operational_Issues/FeatureServer/0";
+
+    const govLayer = new FeatureLayer({
+      url: govUrl,
+      title: "Egypt Governorates",
+      outFields: ["E_Name", "Total_Pop", "Area"], 
+      popupTemplate: {
+        title: "{E_Name} Governorate",
+        content: "<b>Population:</b> {Total_Pop}<br><b>Area:</b> {Area} KM²"
+      },
+      renderer: {
+        type: "class-breaks",
+        field: "Total_Pop",
+        classBreakInfos: [
+          { minValue: 0, maxValue: 2000000, symbol: { type: "simple-fill", color: "#e0ecf4", outline: { color: "#ffffff", width: 1 } }, label: "< 2 Million" },
+          { minValue: 2000001, maxValue: 5000000, symbol: { type: "simple-fill", color: "#9ebcda", outline: { color: "#ffffff", width: 1 } }, label: "2M - 5M" },
+          { minValue: 5000001, maxValue: 15000000, symbol: { type: "simple-fill", color: "#8856a7", outline: { color: "#ffffff", width: 1 } }, label: "> 5 Million" }
+        ]
+      }
+    });
+
+    const issuesLayer = new FeatureLayer({
+      url: issuesUrl,
+      title: "Operational Issues",
+      outFields: ["*"],
+      popupTemplate: {
+        title: "{IssueType}",
+        content: "<b>Description:</b> {Description}<br><b>Reported At:</b> {ReportedAt}"
+      },
+      renderer: {
+        type: "unique-value",
+        field: "IssueType",
+        uniqueValueInfos: [
+          { value: "Violating Building", symbol: { type: "simple-marker", color: "#e80000", style: "square", size: "12px" }, label: "Violating Building" },
+          { value: "Street Issue", symbol: { type: "simple-marker", color: "#ffaa00", style: "circle", size: "12px" }, label: "Street Issue" }
+        ]
+      }
+    });
+
+    const mapElement = document.getElementById("mapView");
+    
+    mapElement.addEventListener("arcgisViewReadyChange", (event) => {
+      const map = event.target.map;
+      const view = event.target.view;
+      
+      map.addMany([govLayer, issuesLayer]);
+
+      // Filtering
+      document.getElementById("filterSelect").addEventListener("calciteSelectChange", (e) => {
+        const val = e.target.value;
+        issuesLayer.definitionExpression = val === "All" ? "1=1" : `IssueType = '${val}'`;
+        updateDashboardCounts(view); 
+      });
+
+      // Reporting System
+      let isReporting = false;
+      const startReportBtn = document.getElementById("startReportBtn");
+      const issueDescInput = document.getElementById("issueDesc");
+
+      startReportBtn.addEventListener("click", () => {
+        isReporting = true;
+        startReportBtn.appearance = "outline";
+        startReportBtn.innerText = "Click Map to Drop Point...";
+        document.body.style.cursor = "crosshair";
+      });
+
+      view.on("click", async (e) => {
+        if (!isReporting) return;
+        
+        const issueType = document.getElementById("issueType").value;
+        const description = issueDescInput.value;
+
+        if (!description) {
+            alert("Please enter a description.");
+            return;
+        }
+
+        isReporting = false;
+        startReportBtn.appearance = "solid";
+        startReportBtn.innerText = "Select Location on Map";
+        document.body.style.cursor = "default";
+        issueDescInput.value = ""; 
+
+        const newGraphic = new Graphic({
+          geometry: e.mapPoint,
+          attributes: {
+            IssueType: issueType,
+            Description: description,
+            ReportedAt: new Date().getTime() 
+          }
+        });
+
+        try {
+          const result = await issuesLayer.applyEdits({ addFeatures: [newGraphic] });
+          if (result.addFeatureResults.length > 0 && !result.addFeatureResults[0].error) {
+             console.log("Issue Reported!");
+             setTimeout(() => updateDashboardCounts(view), 1000); 
+          } else {
+             alert("Failed to report issue. Check layer editing permissions.");
+          }
+        } catch (error) {
+          console.error("ApplyEdits Error: ", error);
+        }
+      });
+
+      // Dashboard Counts
+      async function updateDashboardCounts(view) {
+        const totalCount = await issuesLayer.queryFeatureCount();
+        document.getElementById("totalIssues").innerText = totalCount;
+
+        if (view.extent) {
+          const extentQuery = issuesLayer.createQuery();
+          extentQuery.geometry = view.extent;
+          extentQuery.spatialRelationship = "intersects";
+          const extentCount = await issuesLayer.queryFeatureCount(extentQuery);
+          document.getElementById("viewIssues").innerText = extentCount;
+        }
+      }
+
+      view.when(() => {
+        updateDashboardCounts(view);
+        reactiveUtils.watch(
+          () => view.stationary,
+          (isStationary) => {
+            if (isStationary) {
+              updateDashboardCounts(view);
+            }
+          }
+        );
+      });
+      
+    });
+  </script>
+</body>
+</html>
